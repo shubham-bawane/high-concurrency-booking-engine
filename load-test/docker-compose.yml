@@ -1,0 +1,59 @@
+##############################################################################
+# BookMyShow Load Test Infrastructure
+# Spins up MySQL 8.0 + Redis 7 for local concurrency testing
+##############################################################################
+
+version: "3.9"
+
+services:
+  # --------------------------------------------------------------------------
+  # MySQL 8.0 – Primary data store
+  # --------------------------------------------------------------------------
+  mysql:
+    image: mysql:8.0
+    container_name: bms-mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: bookmyshow
+      MYSQL_USER: bms_user
+      MYSQL_PASSWORD: bms_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ../sql/p1_schema_and_seed.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    command: >
+      --default-authentication-plugin=mysql_native_password
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --innodb-buffer-pool-size=256M
+      --max-connections=500
+      --innodb-lock-wait-timeout=5
+      --transaction-isolation=REPEATABLE-READ
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # --------------------------------------------------------------------------
+  # Redis 7 – Distributed seat hold locks (SET NX EX)
+  # --------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: bms-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  mysql_data:
+    driver: local
